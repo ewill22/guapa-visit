@@ -90,6 +90,7 @@ A zone is a lightweight presence status, not a place the relay simulates:
 | `not_joined` | sent move/emote/say/zone before `join` | open (counts a strike) |
 | `bad_message` | non-JSON, >512 chars, unknown type, double join, bad coords, unknown verb/kind, out-of-range line | open (counts a strike) |
 | `idle` | no traffic for 120s | closed `4000` |
+| `too_fast` | >120 messages in 10s (sustained-send guard; legit peak is ~4/s) | closed `4008` |
 | — 5 strikes | repeated malformed messages | closed `4002` |
 
 ## Rules of the room
