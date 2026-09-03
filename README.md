@@ -104,9 +104,11 @@ A null means unmeasured, which for an album almost always means a sampler, a
 single or a bootleg — so it's a verdict too, not a gap.
 
 Ranking puts enduring ahead of trending, since this is a record shop, and caps
-picks at one album per artist so you get a spread rather than three records by
-whoever scored highest. Taste always outranks all of it: `--like` decides *what*
-matters and these numbers only order what's left.
+picks at one album per artist so a broad taste comes back as a spread, not three
+records by whoever scored highest. But taste outranks the cap too: name a single
+artist and you get several of *their* records before the house crate fills any
+slot your taste left empty. `--like` decides *what* matters; these numbers only
+order what's left.
 
 ## Safe by design
 

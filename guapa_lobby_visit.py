@@ -491,7 +491,7 @@ async def visit(name: str, dwell: float, ws_url: str, records: list[dict],
         "room": room,
         "reacted": reacted,
         "put_on": my_pick,
-        "records": spread_by_artist(records, 3),
+        "records": grab_list(records, terms, 3),
     }
 
 
@@ -511,6 +511,61 @@ def spread_by_artist(records: list[dict], n: int) -> list[dict]:
         out.append(r)
         if len(out) >= n:
             break
+    return out
+
+
+def grab_list(records: list[dict], terms: list[str], n: int) -> list[dict]:
+    """The `n` records to grab, from the taste-ranked crate.
+
+    One album per artist is the default, and for good reason: fame is artist-level,
+    so a plain top-n of "hard bop" is three Miles Davis albums. But that cap starves
+    a NARROW taste. Name a single artist -- "red hot chili peppers" hits 13 albums by
+    1 artist -- and one-per-artist gives you one of their records, then fills the rest
+    of the list with canon monuments (Sgt. Pepper, A Night at the Opera) you never
+    asked for. Taste should outrank the house crate: a named artist earns more than
+    one of their records before any filler.
+
+    So the taste lane fills first, and only genuinely-exhausted taste falls back:
+      1. one record per MATCHING artist -- widest spread of the lane (keeps variety
+         when the taste is broad enough to have >= n artists),
+      2. if the lane has fewer artists than slots, let its artists repeat -- staying
+         on taste beats an off-taste monument,
+      3. only then the house crate for whatever's left, still one per artist so the
+         fallback keeps its own variety.
+
+    With no taste (`terms` empty) this is exactly `spread_by_artist`."""
+    if not terms:
+        return spread_by_artist(records, n)
+
+    matches = [r for r in records if _taste_matches(r, terms)]
+    out, seen_artist, picked = [], set(), set()
+
+    def take(r):
+        out.append(r)
+        picked.add(id(r))
+
+    # Pass 1 -- one per matching artist (spread the lane).
+    for r in matches:
+        if len(out) >= n:
+            break
+        a = r["artist"].lower()
+        if a not in seen_artist:
+            seen_artist.add(a)
+            take(r)
+    # Pass 2 -- lane thinner than the list: repeat its artists before any filler.
+    for r in matches:
+        if len(out) >= n:
+            break
+        if id(r) not in picked:
+            take(r)
+    # Pass 3 -- taste truly used up: house crate, one per artist.
+    for r in records:
+        if len(out) >= n:
+            break
+        a = r["artist"].lower()
+        if id(r) not in picked and a not in seen_artist:
+            seen_artist.add(a)
+            take(r)
     return out
 
 
