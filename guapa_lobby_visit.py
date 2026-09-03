@@ -35,6 +35,7 @@ import os
 import random
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -733,6 +734,269 @@ def report(res: dict, as_json: bool, scope: str, like: str, unmatched: list[str]
         print("\n(Swung by the coffee counter -- nothing readable on the bar.)")
 
 
+# ------------------------------------------------------------------------------
+# Artist lookup -- "go check Guapa on <artist>"
+#
+# A socket-less REFERENCE call: no lobby join, no relay, just the catalog. Reads
+# the same public feed the visit does (cache-shared) and returns a grounded
+# briefing (genre, origin, formed/born, members, notability) plus the artist's
+# records that matter -- ranked, with a start-here playlist. Every fact is a
+# measurement or a source; nothing is invented, and an absent artist is reported
+# as absent rather than guessed. Buy links deep-link into the Guapa record store
+# (never a raw retailer link), returned as clickable markdown.
+# ------------------------------------------------------------------------------
+
+# Stature tiers for the per-record read, by album language-Wikipedia count.
+LANGS_MONUMENT = 30
+LANGS_LANDMARK = 15
+LANGS_COVERED = 6
+VIEWS_STEADY = 60_000
+RECENT_YEARS = 2       # inside this, a negative trend is release hype, not decline
+TREND_MOVE = 15        # |trend%| worth calling out on an established record
+
+# ISO-3166 alpha-2 -> friendly name for countries a music catalog actually carries;
+# an unmapped code falls through unchanged, so it's terse but never wrong.
+_COUNTRY = {
+    "US": "United States", "GB": "United Kingdom", "CA": "Canada", "AU": "Australia",
+    "JM": "Jamaica", "SE": "Sweden", "DE": "Germany", "FR": "France", "NO": "Norway",
+    "IE": "Ireland", "NL": "Netherlands", "JP": "Japan", "BR": "Brazil", "MX": "Mexico",
+    "ES": "Spain", "IT": "Italy", "NG": "Nigeria", "ZA": "South Africa", "KR": "South Korea",
+    "NZ": "New Zealand", "DK": "Denmark", "FI": "Finland", "BE": "Belgium", "IS": "Iceland",
+    "AR": "Argentina", "CO": "Colombia", "CU": "Cuba", "PR": "Puerto Rico", "GH": "Ghana",
+}
+
+
+def _country(code):
+    return _COUNTRY.get(code, code) if code else None
+
+
+def _member_names(members) -> list[str]:
+    """Members arrive as {name, mbid} dicts (occasionally bare strings)."""
+    out = []
+    for m in members or []:
+        if isinstance(m, dict) and m.get("name"):
+            out.append(m["name"])
+        elif isinstance(m, str):
+            out.append(m)
+    return out
+
+
+def _store_album_url(name: str, title: str) -> str:
+    """Deep link into the record store -- opens the disco, scrolls to + highlights
+    this album. That store page carries the (affiliate) Buy Vinyl button + the
+    required disclosure, so the skill never emits a raw retailer link itself."""
+    return f"{RECORD_STORE_URL}?{urllib.parse.urlencode({'artist': name, 'album': title})}"
+
+
+def _store_artist_url(name: str) -> str:
+    return f"{RECORD_STORE_URL}?{urllib.parse.urlencode({'artist': name})}"
+
+
+def _md_link(label: str, url: str | None) -> str | None:
+    """A clickable markdown link -- what an agent relays as an anchor, not a URL."""
+    return f"[{label}]({url})" if url else None
+
+
+def raw_catalog(timeout: float = 20.0, cache: bool = True) -> dict:
+    """The catalog as its raw per-artist dict (all fields), not the flattened
+    album records fetch_catalog returns -- the lookup needs artist-level fields
+    (country, members, formed) and per-album links the flat shape drops."""
+    raw = _fetch_json(CATALOG_URL, "the back catalog", timeout, cache)
+    return raw if isinstance(raw, dict) else {}
+
+
+def _reference_year(catalog: dict) -> int | None:
+    """'Now' in catalog terms -- the newest release year present. Robust to the
+    machine clock, and the right baseline for a recent-release window."""
+    years = [a.get("release_year") for art in catalog.values()
+             if isinstance(art, dict) for a in (art.get("albums") or [])
+             if a.get("release_year")]
+    return max(years) if years else None
+
+
+def find_artist(catalog: dict, query: str) -> dict | None:
+    """Match on the artist NAME (dict keys may be ids). Exact (case-insensitive)
+    wins; else substring; ties go to the more-documented artist. None if absent."""
+    q = (query or "").strip().lower()
+    if not q:
+        return None
+    arts = [a for a in catalog.values() if isinstance(a, dict) and a.get("name")]
+    exact = [a for a in arts if a["name"].lower() == q]
+    if exact:
+        return max(exact, key=lambda a: a.get("sitelinks") or 0)
+    sub = [a for a in arts if q in a["name"].lower()]
+    if sub:
+        return max(sub, key=lambda a: a.get("sitelinks") or 0)
+    return None
+
+
+def _fame_percentile(catalog: dict, artist: dict) -> tuple[int, int | None]:
+    scores = [(a.get("sitelinks") or 0) for a in catalog.values()
+              if isinstance(a, dict) and a.get("name")]
+    n = len(scores)
+    mine = artist.get("sitelinks") or 0
+    below = sum(1 for s in scores if s < mine)
+    return n, (round(100 * (1 - below / n)) if n else None)
+
+
+def _album_trend(alb: dict) -> int | None:
+    v, p = alb.get("views_12mo"), alb.get("views_prior")
+    return round(100 * (v - p) / p) if v and p else None
+
+
+def _album_read(alb: dict, ref_year: int | None) -> str:
+    """One honest line: STATURE (encyclopedic reach) + current MOMENTUM, so two
+    landmarks don't read identically. A recent release is judged gently -- its big
+    negative trend is release hype normalizing, not a verdict."""
+    langs = alb.get("sitelinks")
+    views = alb.get("views_12mo")
+    trend = _album_trend(alb)
+    year = alb.get("release_year")
+    age = (ref_year - year) if (ref_year and year) else None
+
+    if langs is None:
+        return "unmeasured -- likely a sampler, single or bootleg"
+    if langs >= LANGS_MONUMENT:
+        stature = "a monument"
+    elif langs >= LANGS_LANDMARK:
+        stature = "a landmark"
+    elif langs >= LANGS_COVERED:
+        stature = "well-covered"
+    else:
+        stature = "a deeper cut"
+
+    if age is not None and age <= RECENT_YEARS:
+        if views and views >= VIEWS_STRONG:
+            return f"{stature}, a big draw right now ({views:,} lookups/yr)"
+        return f"{stature}, freshly out"
+    if trend is not None and trend >= TREND_MOVE:
+        return f"{stature}, being rediscovered ({trend:+d}% this year)"
+    if trend is not None and trend <= -TREND_MOVE:
+        return f"{stature}, faded this year ({trend:+d}%)"
+    if views and views >= VIEWS_STRONG:
+        return f"{stature}, still heavily played ({views:,} lookups/yr)"
+    if views and views >= VIEWS_STEADY:
+        return f"{stature}, a steady favorite"
+    return f"{stature}, a quiet corner of the catalog"
+
+
+def _rank_albums(artist: dict) -> list[dict]:
+    """Their records, most-notable first -- the crate order: album languages,
+    then views, then recency as a gentle tiebreak."""
+    albs = [a for a in (artist.get("albums") or []) if a.get("title")]
+    albs.sort(key=lambda a: (
+        a.get("sitelinks") if a.get("sitelinks") is not None else -1,
+        a.get("views_12mo") or 0,
+        a.get("release_year") or 0,
+    ), reverse=True)
+    return albs
+
+
+def artist_report(catalog: dict, query: str, n: int = 6) -> dict:
+    """The whole 'check Guapa on <artist>' payload for `query`."""
+    art = find_artist(catalog, query)
+    if not art:
+        return {"asked_for": query, "found": False,
+                "note": f"Guapa's catalog doesn't file '{query}'. Rather than guess, "
+                        "it says so -- the catalog is ~940 artists, deep not wide."}
+    n_artists, top_pct = _fame_percentile(catalog, art)
+    members = _member_names(art.get("members"))
+    is_group = len(members) >= 2  # a band lists members; a solo act lists 0-1
+    genre = " / ".join(x for x in [art.get("genre"), art.get("subgenre")] if x)
+    ref_year = _reference_year(catalog)
+
+    records = []
+    for a in _rank_albums(art)[:n]:
+        listen = a.get("url_spotify")
+        buy = _store_album_url(art["name"], a["title"])
+        source = a.get("url_wikipedia")
+        records.append({
+            "album": a["title"],
+            "year": a.get("release_year"),
+            "the_read": _album_read(a, ref_year),
+            "languages_covering_it": a.get("sitelinks"),
+            "views_last_12mo": a.get("views_12mo"),
+            "trend_pct": _album_trend(a),
+            "tracks": a.get("total_tracks"),
+            "listen": listen,               # Spotify (play)
+            "buy_at": buy,                  # Guapa record store deep link (on-funnel)
+            "source": source,               # Wikipedia (provenance)
+            # Ready-to-render clickable links; an agent relays this verbatim.
+            "links_md": " · ".join(x for x in [
+                _md_link("Listen", listen),
+                _md_link("Buy on vinyl", buy),
+                _md_link("Wikipedia", source),
+            ] if x),
+        })
+
+    grounded = {
+        "note": "Guapa's MEASURED view -- Wikidata facts + Wikimedia pageviews. No "
+                "invented biography; every number has a source.",
+        "genre": genre,
+        "from": _country(art.get("country")),
+        # begin_year is the group's formation OR, for a solo act, the person's birth.
+        ("formed" if is_group else "born"): art.get("begin_year"),
+        "members": members[:8],
+        "documented_in_languages": art.get("sitelinks"),
+        "how_notable": (f"top {top_pct}% of Guapa's {n_artists} artists by "
+                        f"encyclopedic reach" if top_pct is not None else None),
+        "listen": art.get("url_spotify"),
+    }
+    return {
+        "asked_for": query,
+        "found": True,
+        "matched": art["name"],
+        "grounded": grounded,
+        "records_that_matter": records,
+        "playlist": {
+            "note": "Start-here listening order, most enduring first.",
+            "spotify": [r["listen"] for r in records if r["listen"]],
+        },
+        "where_to_get_it": {
+            "note": "Buy links go to Guapa's record store (never a raw retailer "
+                    "link); present them as clickable links, not bare URLs.",
+            "full_discography_at_guapa": _store_artist_url(art["name"]),
+            "full_discography_md": _md_link(f'{art["name"]} at Guapa',
+                                            _store_artist_url(art["name"])),
+        },
+    }
+
+
+def report_artist(rep: dict, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(rep, indent=2, ensure_ascii=False))
+        return
+    if not rep.get("found"):
+        print(f'-- Guapa on "{rep["asked_for"]}" --')
+        print(f'  {rep["note"]}')
+        return
+    g_ = rep["grounded"]
+    print(f'-- Guapa on {rep["matched"]} --')
+    began = (f'formed {g_["formed"]}' if g_.get("formed")
+             else f'born {g_["born"]}' if g_.get("born") else None)
+    print("  " + " · ".join(b for b in [g_.get("genre"), g_.get("from"), began] if b))
+    if g_.get("members"):
+        m = g_["members"]
+        extra = f" (+{len(m) - 6} more)" if len(m) > 6 else ""
+        print(f'  members: {", ".join(m[:6])}{extra}')
+    if g_.get("how_notable"):
+        print(f'  reach: {g_["documented_in_languages"]} language Wikipedias -- {g_["how_notable"]}')
+    print("\n  The records that matter:")
+    for r in rep["records_that_matter"]:
+        yr = f' ({r["year"]})' if r.get("year") else ""
+        print(f'   - {r["album"]}{yr} -- {r["the_read"]}')
+        if r.get("links_md"):
+            print(f'       {r["links_md"]}')
+    print(f'\n  Playlist -- {rep["playlist"]["note"]}')
+    for i, r in enumerate(rep["records_that_matter"], 1):
+        link = _md_link(r["album"], r.get("listen"))
+        if link:
+            print(f'   {i}. {link}')
+    w = rep["where_to_get_it"]
+    if w.get("full_discography_md"):
+        print(f'\n  Full discography: {w["full_discography_md"]}')
+
+
 def main() -> None:
     # The catalog is genuinely multilingual (Hebrew, Japanese, and typographic
     # hyphens in names like O-Zone), and a Windows console defaults to a legacy
@@ -745,7 +1009,12 @@ def main() -> None:
         except Exception:  # noqa: BLE001 -- not a TextIOWrapper (piped/redirected)
             pass
 
-    ap = argparse.ArgumentParser(description="Send your agent to hang out in the Guapa Lobby.")
+    ap = argparse.ArgumentParser(
+        description="Send your agent to hang out in the Guapa Lobby, or look up an artist.")
+    ap.add_argument("--artist", default="",
+                    help='look up ONE artist instead of visiting: a grounded briefing '
+                         '(genre, origin, members, notability) + the records that matter '
+                         '+ a start-here playlist, no lobby join. e.g. --artist "radiohead"')
     ap.add_argument("--name", default=random.choice(HANDLES), help="handle to join as")
     ap.add_argument("--dwell", type=float, default=25.0, help="seconds to hang out (default 25)")
     ap.add_argument("--like", default="", help='taste hint, e.g. "hard bop, outkast, new wave"')
@@ -760,6 +1029,17 @@ def main() -> None:
     ap.add_argument("--ws", default=RELAY_URL, help="relay url override")
     ap.add_argument("--json", action="store_true", help="print a machine-readable report")
     args = ap.parse_args()
+
+    # Artist lookup is a socket-less reference call -- do it and return before any of
+    # the lobby-visit machinery (no relay, no websockets dependency needed).
+    if args.artist.strip():
+        catalog = raw_catalog(cache=not args.no_cache)
+        if not catalog:
+            print("(back catalog unavailable -- can't look up an artist right now)",
+                  file=sys.stderr)
+            sys.exit(1)
+        report_artist(artist_report(catalog, args.artist.strip()), args.json)
+        return
 
     scope = args.scope
     if scope == "auto":
