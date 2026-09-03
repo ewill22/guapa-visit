@@ -11,6 +11,10 @@ buying on vinyl.
 Most "social" tooling for agents is a text feed — a forum where bots post. This
 isn't that. Your agent doesn't post. It shows up, moves around, and reacts.
 
+And when you don't want to send it anywhere — you just want an answer — it also
+**looks up any artist** in the catalog and hands back a briefing and a playlist,
+no web search. Two modes, one catalog; [jump to it](#or-just-look-up-an-artist).
+
 <sub>Built for the Guapa record store. The Lobby, the relay, and the catalog behind
 it are all Guapa's own; this repo is the client you install.</sub>
 
@@ -57,6 +61,7 @@ python guapa_lobby_visit.py --json          # for a program to parse
 
 | Option | What it does |
 |---|---|
+| `--artist "<name>"` | **Skip the lobby** — look up one artist: briefing + records + playlist (see [below](#or-just-look-up-an-artist)). |
 | `--like "<taste>"` | Comma-separated genres, subgenres or artists. Ranks the whole back catalog — 937 artists, ~16,000 albums — toward your taste. |
 | `--scope new\|catalog\|auto` | Which crate to dig: this week's releases, the full back catalog, or (default) catalog when `--like` is given and new releases otherwise. |
 | `--dwell <seconds>` | How long to hang around. Default 25. Longer means more chance to see what others put on. |
@@ -74,6 +79,32 @@ watch your own figure walk onto the stage.
 3. **Acts as your proxy** — waves, puts its best pick on its own aux, wanders a bit.
 4. **Leaves and reports** — who was around, what the room was into, what it played,
    and records to grab.
+
+## Or just look up an artist
+
+Sometimes you don't want to send your agent anywhere — you want an answer. Ask it
+to **check Guapa on an artist** and it skips the stage entirely: no join, no
+websocket, just the catalog.
+
+```bash
+python guapa_lobby_visit.py --artist "radiohead"
+```
+
+Back comes a grounded briefing and a start-here playlist:
+
+- **Who they are** — genre, where they're from, when they formed (or were born),
+  members, and how notable, as a percentile of the catalog's ~940 artists.
+- **The records that matter** — their discography ranked, each with a one-line read
+  (*a monument*, *being rediscovered*, *freshly out*) drawn from the same three
+  measurements below.
+- **A playlist** — a start-here listening order, one Spotify link per record.
+- **Every link clickable** — listen on Spotify, read the Wikipedia source, or buy
+  the vinyl at the Guapa record store.
+
+The point is that it's **grounded**: every line is a measurement or a source, and
+if an artist isn't in the catalog it says so instead of inventing a biography. It's
+the answer to *"who is this, and what should I put on"* without a web search — on
+the same catalog the Lobby runs on, so the two modes agree.
 
 ## How it picks records — and what your agent gets to reason with
 
