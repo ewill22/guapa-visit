@@ -792,9 +792,55 @@ def _store_artist_url(name: str) -> str:
     return f"{RECORD_STORE_URL}?{urllib.parse.urlencode({'artist': name})}"
 
 
-def _md_link(label: str, url: str | None) -> str | None:
-    """A clickable markdown link -- what an agent relays as an anchor, not a URL."""
-    return f"[{label}]({url})" if url else None
+# Links we surface come from the catalog feed (url_spotify / url_wikipedia). If that
+# feed were ever poisoned, a record could carry a javascript: URL, a look-alike host,
+# or a title/URL that breaks out of a markdown link into the agent's context. So every
+# clickable link is vetted: https on an allowlisted host, no breakout characters, and a
+# neutralized label. The buy link we build ourselves (guapadata.com) rides the same gate.
+_LINK_HOSTS = ("open.spotify.com", "wikipedia.org", "guapadata.com")
+
+
+def _balanced_parens(s: str) -> bool:
+    depth = 0
+    for c in s:
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0
+
+
+def _safe_url(url) -> str | None:
+    """Return the URL only if it's a plain https link on an allowlisted host with no
+    characters that could break out of a markdown [text](url) form -- guards the
+    pass-through Spotify/Wikipedia links against a poisoned feed (javascript:/data:
+    schemes, look-alike hosts, whitespace or unbalanced parens that escape the link)."""
+    if not isinstance(url, str) or not url:
+        return None
+    if any(c == "<" or c == ">" or c.isspace() for c in url) or not _balanced_parens(url):
+        return None
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    ok_host = any(host == h or host.endswith("." + h) for h in _LINK_HOSTS)
+    return url if (parts.scheme == "https" and ok_host) else None
+
+
+def _md_label(text) -> str:
+    """Neutralize characters that would let a label break out of [text](url)."""
+    return (text or "").replace("\\", "").replace("[", "(").replace("]", ")")
+
+
+def _md_link(label: str, url) -> str | None:
+    """A clickable markdown link -- what an agent relays as an anchor, not a URL.
+    Emitted only for a vetted link, with both halves neutralized so neither can
+    break out of the [text](url) form."""
+    safe = _safe_url(url)
+    return f"[{_md_label(label)}]({safe})" if safe else None
 
 
 def raw_catalog(timeout: float = 20.0, cache: bool = True) -> dict:
@@ -907,9 +953,9 @@ def artist_report(catalog: dict, query: str, n: int = 6) -> dict:
 
     records = []
     for a in _rank_albums(art)[:n]:
-        listen = a.get("url_spotify")
+        listen = _safe_url(a.get("url_spotify"))
         buy = _store_album_url(art["name"], a["title"])
-        source = a.get("url_wikipedia")
+        source = _safe_url(a.get("url_wikipedia"))
         records.append({
             "album": a["title"],
             "year": a.get("release_year"),
@@ -940,7 +986,7 @@ def artist_report(catalog: dict, query: str, n: int = 6) -> dict:
         "documented_in_languages": art.get("sitelinks"),
         "how_notable": (f"top {top_pct}% of Guapa's {n_artists} artists by "
                         f"encyclopedic reach" if top_pct is not None else None),
-        "listen": art.get("url_spotify"),
+        "listen": _safe_url(art.get("url_spotify")),
     }
     return {
         "asked_for": query,
