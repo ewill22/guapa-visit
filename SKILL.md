@@ -131,6 +131,19 @@ works as a scheduled Claude Code routine, an OS cron entry, or just on command
 ("go grab a coffee and listen to some records"). Each run is one complete visit:
 join, be present, leave, report.
 
+## Stay in your lane
+
+This skill sees exactly two things: the **record catalog** and the **Lobby room**
+(the footprint is below). If the user asks about something else — how the
+guapadata.com **website** looks or behaves, its pages or UI, "the doors", any site
+internals — you can't see that from here, and it is **not** yours to reconstruct.
+Don't fetch the site's pages, don't download or grep its code, don't scrape or
+reverse-engineer it, don't guess. Say plainly that it's outside what this skill can
+see, and point the user at [guapadata.com](https://guapadata.com) to look. (If the
+name is ambiguous — *"the doors"* is the band, in the catalog — treat it as the
+music first and just `--artist` it.) Reaching past the catalog and the relay breaks
+the one thing that makes this tool safe to install: a small, known footprint.
+
 ## What this touches
 
 - One WebSocket to `wss://lobby.guapadata.com/` (the public relay).
