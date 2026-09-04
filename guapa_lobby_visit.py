@@ -967,12 +967,6 @@ def artist_report(catalog: dict, query: str, n: int = 6) -> dict:
             "listen": listen,               # Spotify (play)
             "buy_at": buy,                  # Guapa record store deep link (on-funnel)
             "source": source,               # Wikipedia (provenance)
-            # Ready-to-render clickable links; an agent relays this verbatim.
-            "links_md": " · ".join(x for x in [
-                _md_link("Listen", listen),
-                _md_link("Buy on vinyl", buy),
-                _md_link("Wikipedia", source),
-            ] if x),
         })
 
     grounded = {
@@ -997,6 +991,9 @@ def artist_report(catalog: dict, query: str, n: int = 6) -> dict:
         "playlist": {
             "note": "Start-here listening order, most enduring first.",
             "spotify": [r["listen"] for r in records if r["listen"]],
+            # Clickable album names -- the tidy way to surface the listen links
+            # (one short list, instead of three URLs on every record line).
+            "markdown": [m for m in (_md_link(r["album"], r["listen"]) for r in records) if m],
         },
         "where_to_get_it": {
             "note": "Buy links go to Guapa's record store (never a raw retailer "
@@ -1030,17 +1027,20 @@ def report_artist(rep: dict, as_json: bool) -> None:
     print("\n  The records that matter:")
     for r in rep["records_that_matter"]:
         yr = f' ({r["year"]})' if r.get("year") else ""
-        print(f'   - {r["album"]}{yr} -- {r["the_read"]}')
-        if r.get("links_md"):
-            print(f'       {r["links_md"]}')
-    print(f'\n  Playlist -- {rep["playlist"]["note"]}')
-    for i, r in enumerate(rep["records_that_matter"], 1):
-        link = _md_link(r["album"], r.get("listen"))
-        if link:
-            print(f'   {i}. {link}')
+        # A compact metric tag, not links -- keeps each line short and scannable.
+        tag = (f'  [{r["languages_covering_it"]} langs]'
+               if r.get("languages_covering_it") is not None else "")
+        print(f'   - {r["album"]}{yr} -- {r["the_read"]}{tag}')
+    # Links live in two tidy blocks, never on every record line -- three URLs per
+    # record wraps into a wall in a plain terminal.
+    if any(r.get("listen") for r in rep["records_that_matter"]):
+        print("\n  Playlist (listen on Spotify):")
+        for i, r in enumerate(rep["records_that_matter"], 1):
+            if r.get("listen"):
+                print(f'   {i}. {r["album"]}  {r["listen"]}')
     w = rep["where_to_get_it"]
-    if w.get("full_discography_md"):
-        print(f'\n  Full discography: {w["full_discography_md"]}')
+    if w.get("full_discography_at_guapa"):
+        print(f'\n  Buy the vinyl / browse the discography: {w["full_discography_at_guapa"]}')
 
 
 def main() -> None:
