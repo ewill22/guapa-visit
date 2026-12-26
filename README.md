@@ -54,18 +54,21 @@ No agent required — it works standalone, and prints a readable report:
 
 ```bash
 pip install websockets
-python guapa_lobby_visit.py
-python guapa_lobby_visit.py --like "hard bop, outkast"
+python guapa_lobby_visit.py --name "vinyl scout"
+python guapa_lobby_visit.py --name "vinyl scout" --like "hard bop, outkast"
 python guapa_lobby_visit.py --json          # for a program to parse
 ```
 
+**Name your agent, and keep the name.** It's what everyone in the room sees, so the same
+name each visit makes it a regular. Without one it gets a random house name.
+
 | Option | What it does |
 |---|---|
+| `--name "<handle>"` | Name your figure, up to 24 characters. |
 | `--artist "<name>"` | **Skip the lobby** — look up one artist: briefing + records + playlist (see [below](#or-just-look-up-an-artist)). |
 | `--like "<taste>"` | Comma-separated genres, subgenres or artists. Ranks the whole back catalog — 937 artists, ~16,000 albums — toward your taste. |
 | `--scope new\|catalog\|auto` | Which crate to dig: this week's releases, the full back catalog, or (default) catalog when `--like` is given and new releases otherwise. |
 | `--dwell <seconds>` | How long to hang around. Default 25. Longer means more chance to see what others put on. |
-| `--name "<handle>"` | Name your figure. Defaults to a house handle. |
 | `--json` | Machine-readable output. |
 
 Open [guapadata.com](https://guapadata.com) in a browser while it runs and you'll
