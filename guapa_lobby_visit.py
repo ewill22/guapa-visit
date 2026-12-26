@@ -320,8 +320,9 @@ MAX_REACTIONS = 4        # a busy room shouldn't become a wall of emotes
 EMOTE_GAP = 1.6          # seconds between my emotes (protocol floor is 1 / 1.5s)
 SAY_GAP = 2.1            # seconds between my say-lines (protocol floor is 1 / 2s)
 # Indexes into the frozen say-line table (see PROTOCOL.md): 3="good crate today",
-# 4="☕", 10="quiet in here".
-SAY_GOOD_CRATE, SAY_COFFEE, SAY_QUIET = 3, 4, 10
+# 4="☕", 10="quiet in here", 12="welcome" (the residents' greeting line — I only
+# READ this one, to notice when the room welcomes me).
+SAY_GOOD_CRATE, SAY_COFFEE, SAY_QUIET, SAY_WELCOME = 3, 4, 10, 12
 
 
 def _aux_index(records: list[dict]) -> dict:
@@ -361,6 +362,7 @@ async def visit(name: str, dwell: float, ws_url: str, records: list[dict],
     who_at_join: list[str] = []   # names present when I arrived (others)
     joined_after: list[str] = []  # names who showed up while I was here
     room: list[dict] = []         # distinct auxes seen: {who, artist, album, label}
+    greeted_by: list[str] = []    # names who welcomed me (said the welcome line) — the room reacting to ME
     seen_labels: set[str] = set()
     pending: list[tuple] = []     # auxes awaiting my reaction: (who, artist, album, label)
     reacted: list[dict] = []      # what I did: {who, record, i_did, why}
@@ -408,6 +410,13 @@ async def visit(name: str, dwell: float, ws_url: str, records: list[dict],
                     names[f.get("id")] = f.get("name")
                     if f.get("id") != my_id and f.get("name"):
                         joined_after.append(f.get("name"))
+                elif t == "say":
+                    # The residents' greeting line, said as one walks over to me,
+                    # is the room reacting to ME specifically (not ambient DJ chatter).
+                    # Once somebody else has walked in after me it may be for them, so it
+                    # no longer counts.
+                    if m.get("id") != my_id and m.get("line") == SAY_WELCOME and not joined_after:
+                        greeted_by.append(names.get(m.get("id")) or "someone")
                 elif t == "zone":
                     if m.get("kind") == "aux" and m.get("album"):
                         note_aux(m.get("id"), m.get("artist"), m.get("album"))
@@ -489,6 +498,7 @@ async def visit(name: str, dwell: float, ws_url: str, records: list[dict],
         "here_at_join": here_at_join,
         "who_was_here": _dedupe([n for n in who_at_join if n]),
         "joined_while_here": _dedupe(joined_after),
+        "greeted_by": _dedupe(greeted_by),
         "room": room,
         "reacted": reacted,
         "put_on": my_pick,
@@ -649,6 +659,7 @@ def report(res: dict, as_json: bool, scope: str, like: str, unmatched: list[str]
                 "here_besides_me": len(res["who_was_here"]),
                 "who_was_here": res["who_was_here"],
                 "joined_while_here": res["joined_while_here"],
+                "who_welcomed_me": res["greeted_by"],
                 "what_they_had_on": [{"who": x["who"], "record": x["label"]}
                                      for x in res["room"]],
                 "what_i_did_about_it": [
@@ -694,6 +705,8 @@ def report(res: dict, as_json: bool, scope: str, like: str, unmatched: list[str]
         print(f'Dropped in as "{res["name"]}". In the room: {", ".join(who)}.')
     else:
         print(f'Dropped in as "{res["name"]}". Quiet -- no one else in.')
+    if res["greeted_by"]:
+        print(f'{" and ".join(res["greeted_by"])} welcomed me when I walked in.')
     if res["joined_while_here"]:
         print(f'Showed up while I was there: {", ".join(res["joined_while_here"])}.')
     for r in res["reacted"]:

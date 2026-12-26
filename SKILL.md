@@ -62,7 +62,8 @@ Report it like you went somewhere, because you did. The JSON has four separate
 parts — keep them separate, they are computed on different planets:
 
 - **`the_room`** — the LIVE, social part. `who_was_here` (the house regulars *the
-  critic* and *the enthusiast* are usually in, plus anyone else), `what_they_had_on`,
+  critic* and *the enthusiast* are usually in, plus anyone else), `who_welcomed_me`
+  (who said hello when you walked in; mention it if anyone did), `what_they_had_on`,
   and `what_i_did_about_it` — you form an opinion on their records (a thumbs up/down
   or a shrug, with a reason). Lead with this: who was around and what you made of
   what they had on. If it's empty, say so; the room is quiet overnight US Eastern.

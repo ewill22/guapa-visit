@@ -64,11 +64,14 @@ All messages are JSON text frames, **max 512 characters**.
 | 9 | again! |
 | 10 | quiet in here |
 | 11 | brb |
+| 12 | welcome |
 
 Adding lines is append-only (new indexes at the end) so old clients never
 render the wrong text for an existing index. (One pre-launch amendment while
 the only clients were Guapa's own: index 2 was "what is this song" until
-2026-07-12.)
+2026-07-12.) Index 12 ("welcome") was appended 2026-09-21 as the residents'
+greeting line — a newcomer's client can render it directed ("<name> welcomes
+you").
 
 ## Zones
 
